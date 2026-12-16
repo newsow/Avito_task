@@ -1,0 +1,46 @@
+name: Check packaged models offline
+on:
+  workflow_dispatch:
+permissions:
+  packages: read
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      IMAGE: ghcr.io/newsow/avito-task@sha256:2d9d5cb398ad7624978bc89fcbd1c0685686cab75adaa9dc1a9f8787b0a01aa8
+    steps:
+      - name: Pull the exact submitted image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
+            sudo rm -rf /usr/local/lib/android/sdk /usr/share/dotnet
+          fi
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGE"
+      - name: Exercise all five checkpoints on four invented dialogs without network
+        run: |
+          mkdir -p data output
+          python3 - <<'PY'
+          import csv, json
+          with open('data/test.csv', 'w') as stream:
+              writer = csv.writer(stream)
+              writer.writerow(['chat_id', 'vertical', 'payload'])
+              for i, v in enumerate(['Goods', 'Realty', 'Services', 'Transport']):
+                  msg = 'Дам 2000, если сегодня' if i % 2 else 'Какой цвет?'
+                  writer.writerow([f'00{i}', v, json.dumps([dict(side=False, text=msg)])])
+          PY
+          # Only relax the original 3349-row input size check for this small fixture.
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD/data/test.csv:/data/test.csv:ro" -v "$PWD/output:/output" \
+            --entrypoint python "$IMAGE" -c 'from solution import data, inference; data.SIZES["test"]=4; inference.main()'
+          python3 - <<'PY'
+          import csv
+          with open('output/answer.csv') as stream:
+              rows = list(csv.reader(stream))
+          assert rows[0] == ['chat_id', 'target_price']
+          assert [r[0] for r in rows[1:]] == ['000', '001', '002', '003']
+          assert all(len(r) == 2 and r[1] for r in rows[1:])
+          PY
