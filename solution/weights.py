@@ -39,8 +39,23 @@ ROBERTA_REVISION = "5192d064ca6ac67c14c40e017ce41612e010f05f"
 ROBERTA_FOLDER = CACHE / ROBERTA_REVISION
 
 
+XLM_REVISION = "c23d21b0620b635a76227c604d44e43a9f0ee389"
+XLM_FILES = {
+    "config.json": "ec7c3a99c58a38ebb702a2297f1c4586944e841b5eb29d201ff87e0f9c9abe0e",
+    "model.safetensors": "2dfa19f172412917cab174da04b46e2134811b723666965fd0aabd97caa6e23b",
+    "tokenizer.json": "a898ea75433890f6610f4e470b8ebeb0c21dce5c8dd61f892eb09eb5919d2e2c",
+}
+
+
 def fetch(base):
-    if base:
+    if base == "xlm":
+        folder, model, revision, files = (
+            CACHE / XLM_REVISION,
+            "FacebookAI/xlm-roberta-large",
+            XLM_REVISION,
+            XLM_FILES,
+        )
+    elif base:
         folder, model, revision, files = (
             BASE_FOLDER,
             BASE_MODEL,

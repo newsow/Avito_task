@@ -64,6 +64,7 @@ def member(key, seed, size, train, groups, path, external):
         return result
     from . import roberta
 
+    roberta.configure(key == "xlm")
     roberta.initialize(seed, size, path if ready else None)
     if not ready:
         roberta.fit(train, path)
@@ -109,7 +110,7 @@ def main():
     targets = read_split(split, args.data_dir)
     groups = [[replace(r, target=None) for r in seq] for seq in (cal, targets)]
     members = {}
-    for base in (True, False):
+    for base in (True, False, "xlm"):
         weights.fetch(base)
     signature = digest(args.config) + digest(args.data_dir / "train.csv")
     directory = (

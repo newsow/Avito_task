@@ -31,15 +31,43 @@ class Dialog:
     target: str | None
 
 
-from .weights import ROBERTA_FOLDER as MODEL
+from . import weights as sources
+from transformers import XLMRobertaConfig, XLMRobertaModel
 
-vocab = json.loads((MODEL / "vocab.json").read_text(encoding="utf-8"))
-PAD, BOS, EOS, MASK = (vocab[k] for k in ("<pad>", "<s>", "</s>", "<mask>"))
-assert (PAD, BOS, EOS, MASK) == (0, 1, 2, 4)
-tokenizer = Tokenizer(
-    models.BPE.from_file(str(MODEL / "vocab.json"), str(MODEL / "merges.txt"))
-)
-tokenizer.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+
+def configure(xlm):
+    global MODEL, tokenizer, PAD, BOS, EOS, MASK, PREFIX, XLM
+    XLM = xlm
+    if xlm:
+        MODEL = sources.CACHE / sources.XLM_REVISION
+        from tokenizers import Regex
+
+        tokenizer = Tokenizer.from_file(str(MODEL / "tokenizer.json"))
+        tokenizer.pre_tokenizer = pre_tokenizers.Sequence(
+            [
+                tokenizer.pre_tokenizer,
+                pre_tokenizers.Split(Regex("▁?[0-9]+"), behavior="isolated"),
+            ]
+        )
+        PAD, BOS, EOS, MASK = [
+            tokenizer.token_to_id(k) for k in ("<pad>", "<s>", "</s>", "<mask>")
+        ]
+        assert (PAD, BOS, EOS, MASK) == (1, 0, 2, 250001)
+    else:
+        MODEL = sources.ROBERTA_FOLDER
+        vocab = json.loads((MODEL / "vocab.json").read_text(encoding="utf-8"))
+        PAD, BOS, EOS, MASK = (vocab[k] for k in ("<pad>", "<s>", "</s>", "<mask>"))
+        assert (PAD, BOS, EOS, MASK) == (0, 1, 2, 4)
+        tokenizer = Tokenizer(
+            models.BPE.from_file(str(MODEL / "vocab.json"), str(MODEL / "merges.txt"))
+        )
+        tokenizer.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+    PREFIX = {
+        v: [BOS] + encode(topic + ". Цена покупателя?").ids + [EOS]
+        for v, topic in TOPICS.items()
+    }
+
+
 SPECIAL = re.compile(r"<[A-Z_]+(?:-#\d+)?>")
 
 
@@ -83,17 +111,6 @@ def message_tokens(text, seller, message):
     return ids + [EOS], refs + [None]
 
 
-PREFIX = {
-    v: [BOS] + encode(topic + ". Цена покупателя?").ids + [EOS]
-    for v, topic in TOPICS.items()
-}
-
-
-# Окна и допустимые пары
-#
-# Предпочитаем стыки реплик, оставляем перекрытие минимум в 15 токенов.
-# Маркеры и роли не могут входить в ответ. Индекс пары равен
-# «начало × 16 + смещение конца». Нулевая пара соответствует отказу.
 def slices(length, breaks, capacity):
     if capacity < WIDTH * 4:
         raise ValueError("Слишком короткое окно")
@@ -235,9 +252,13 @@ from transformers import RobertaConfig, RobertaModel
 class Extractor(nn.Module):
     def __init__(self):
         super().__init__()
-        cfg = RobertaConfig.from_json_file(str(MODEL / "config.json"))
+        cfg = (XLMRobertaConfig if XLM else RobertaConfig).from_json_file(
+            str(MODEL / "config.json")
+        )
         assert cfg.type_vocab_size == 1 and cfg.pad_token_id == 1
-        self.backbone = RobertaModel(cfg, add_pooling_layer=False)
+        self.backbone = (XLMRobertaModel if XLM else RobertaModel)(
+            cfg, add_pooling_layer=False
+        )
         self.backbone.embeddings.word_embeddings.padding_idx = PAD
         assert cfg.num_hidden_layers == TRAIN_LAYERS == 24
         self.backbone.requires_grad_(True)
@@ -342,13 +363,19 @@ def confidence(rank):
 
 
 def load_backbone(model):
-    weights = torch.load(
-        MODEL / "pytorch_model.bin", map_location="cpu", weights_only=True
+    weights = (
+        load_file(MODEL / "model.safetensors")
+        if XLM
+        else torch.load(
+            MODEL / "pytorch_model.bin", map_location="cpu", weights_only=True
+        )
     )
     state = {
         k.removeprefix("roberta."): v
         for k, v in weights.items()
-        if k.startswith("roberta.") and not k.endswith("position_ids")
+        if k.startswith("roberta.")
+        and not k.startswith("roberta.pooler.")
+        and not k.endswith("position_ids")
     }
     model.backbone.load_state_dict(state, strict=True)
 
@@ -430,7 +457,7 @@ EPOCHS, LR, BATCH = 3, 1e-5, 16
 
 def initialize(seed, size, checkpoint=None):
     global BUDGET, MICRO, SEED, model, parameters
-    SEED, BUDGET, MICRO = seed, size, 2048 // size
+    SEED, BUDGET, MICRO = seed, size, 4 if XLM else 2048 // size
     torch.manual_seed(seed)
     with torch.device(DEVICE):
         model = Extractor()
