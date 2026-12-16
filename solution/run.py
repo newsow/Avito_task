@@ -112,26 +112,50 @@ def main():
     members = {}
     for base in (True, False, "xlm"):
         weights.fetch(base)
-    signature = digest(args.config) + digest(args.data_dir / "train.csv")
+    from .combined import combine
+
+    fit_all, audit = combine(parts, read_split("val", args.data_dir))
+    if audit["size"] != 23479:
+        raise ValueError("Unexpected overlap between train and val")
+    signature = (
+        digest(args.data_dir / "val.csv")
+        + digest(args.config)
+        + digest(args.data_dir / "train.csv")
+    )
     directory = (
         root / "checkpoints" / hashlib.sha256(signature.encode()).hexdigest()[:16]
     )
     directory.mkdir(parents=True, exist_ok=True)
     for k, (seed, size) in cfg["members"].items():
         print("Member", k, flush=True)
-        path = (args.checkpoints or directory) / (k + ".safetensors")
-        manifest = path.with_suffix(".sha256")
-        if (
-            not args.checkpoints
-            and path.exists()
-            and digest(path) != manifest.read_text()
-        ):
-            raise ValueError(f"Corrupt checkpoint {k}")
-        members[k] = member(k, seed, size, train, groups, path, bool(args.checkpoints))
-        if not args.checkpoints:
-            manifest.write_text(digest(path))
-        gc.collect()
-        torch.cuda.empty_cache()
+
+        def stage(name, training, batches):
+            base = (args.checkpoints or directory) / name
+            if not args.checkpoints:
+                base.mkdir(exist_ok=True)
+            path = base / (k + ".safetensors")
+            manifest = path.with_suffix(".sha256")
+            if (
+                not args.checkpoints
+                and path.exists()
+                and digest(path) != manifest.read_text()
+            ):
+                raise ValueError(f"Corrupt checkpoint {k}")
+            result = member(
+                k, seed, size, training, batches, path, bool(args.checkpoints)
+            )
+            if not args.checkpoints:
+                manifest.write_text(digest(path))
+            gc.collect()
+            torch.cuda.empty_cache()
+            return result
+
+        if args.validate:
+            members[k] = stage("before", train, groups)
+        else:
+            calibration = stage("before", train, groups[:1])
+            final = stage("refit", sum(fit_all, []), groups[1:])
+            members[k] = calibration + final
     prices, ranks, t = ensemble(cal, groups[1], members)
     print("Threshold", t)
     if args.validate:
