@@ -9,7 +9,7 @@
 Для Linux x86-64 с Docker, NVIDIA Container Toolkit и GPU с поддержкой BF16 положите оригинальный `test.csv` в папку `data` текущего каталога. Образ содержит пять дообученных моделей, токенизаторы и параметры калибровки третьей отправки. `train.csv`, `val.csv` и загрузка моделей из Hugging Face при запуске не нужны.
 
 ```bash
-mkdir -p output && docker run --rm --gpus all --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/data/test.csv:/data/test.csv:ro" -v "$PWD/output:/output" ghcr.io/newsow/avito-task:n3
+mkdir -p output && docker run --rm --gpus all --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e USER=avito -e LOGNAME=avito -v "$PWD/data/test.csv:/data/test.csv:ro" -v "$PWD/output:/output" ghcr.io/newsow/avito-task:n3
 ```
 
 Ответ появится в `./output/answer.csv`. Если файл уже существует, он будет заменён. Docker скачивает образ перед первым запуском. Сам контейнер работает без сети. Для запуска на CPU уберите `--gpus all`. CPU работает медленнее и использует FP32, поэтому на границе решения возможны расхождения с GPU.

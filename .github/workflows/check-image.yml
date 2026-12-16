@@ -33,7 +33,7 @@ jobs:
                   writer.writerow([f'00{i}', v, json.dumps([dict(side=False, text=msg)])])
           PY
           # Only relax the original 3349-row input size check for this small fixture.
-          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e USER=avito -e LOGNAME=avito \
             -v "$PWD/data/test.csv:/data/test.csv:ro" -v "$PWD/output:/output" \
             --entrypoint python "$IMAGE" -c 'from solution import data, inference; data.SIZES["test"]=4; inference.main()'
           python3 - <<'PY'
