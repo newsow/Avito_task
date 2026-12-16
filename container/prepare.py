@@ -17,20 +17,43 @@ def download(url, dest, expected, token=None):
             if token:
                 request.add_unredirected_header("Authorization", f"Bearer {token}")
                 request.add_unredirected_header("Accept", "application/octet-stream")
-            out = Path("checkpoints")
+            with urlopen(request, timeout=120) as src, dest.open("wb") as stream:
+                shutil.copyfileobj(src, stream, length=1024**2)
+            weights.verify(dest, expected)
+            return
+        except (OSError, ValueError) as exc:
+            if attempt == 4:
+                status = getattr(exc, "code", type(exc).__name__)
+                raise RuntimeError(f"Failed to verify {dest.name} ({status})") from None
+            time.sleep(2**attempt)
+
+
+def tokenizers():
+    for model, rev, files in [
+        (weights.BASE_MODEL, weights.BASE_REVISION, weights.BASE_FILES),
+        ("ai-forever/ruRoberta-large", weights.ROBERTA_REVISION, weights.ROBERTA_FILES),
+        ("FacebookAI/xlm-roberta-large", weights.XLM_REVISION, weights.XLM_FILES),
+    ]:
+        dest = weights.CACHE / rev
+        dest.mkdir(parents=True, exist_ok=True)
+        for name, sha in files.items():
+            if name.endswith((".bin", ".safetensors")):
+                continue
+            url = f"https://huggingface.co/{model}/resolve/{rev}/{name}"
+            download(url, dest / name, sha)
+
+
+def checkpoints():
+    token = Path("/run/secrets/github_token").read_text().strip()
+    url = "https://api.github.com/repos/newsow/Avito_task/releases/tags/weights-n3"
+    req = Request(url)
+    req.add_unredirected_header("Authorization", f"Bearer {token}")
+    with urlopen(req, timeout=30) as f:
+        assets = {x["name"]: x["id"] for x in json.load(f)["assets"]
+                  if x["state"] == "uploaded"}
+    out = Path("checkpoints")
     out.mkdir(exist_ok=True)
     manifest = json.loads(Path("container/weights.json").read_text())
-    required = {name for model in manifest.values() for name in model["parts"]}
-    for _ in range(40):
-        with urlopen(req, timeout=30) as f:
-            assets = {x["name"]: x["id"] for x in json.load(f)["assets"]
-                      if x["state"] == "uploaded"}
-        if required <= assets.keys():
-            break
-        print("Waiting for release assets", len(required - assets.keys()))
-        time.sleep(20)
-    else:
-        raise RuntimeError("Release upload incomplete")
     with ThreadPoolExecutor(4) as pool:
         for name, spec in manifest.items():
             jobs = []
