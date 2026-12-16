@@ -328,7 +328,7 @@ def predict(rows):
     windows, _ = prepare(blind)
     ranks = [[] for _ in rows]
     for batch in batches(windows, MICRO):
-        with torch.autocast(DEVICE, dtype=AMP):
+        with torch.autocast(DEVICE, dtype=AMP, enabled=DEVICE == "cuda"):
             logits = model(*batch_tensors(batch))
         margins = (logits - logits[:, :1]).cpu().numpy()
         if np.isnan(margins).any() or np.isposinf(margins).any():

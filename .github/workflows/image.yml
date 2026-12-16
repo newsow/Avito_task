@@ -1,0 +1,37 @@
+name: Build private N3 image
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  image:
+    if: github.repository == 'newsow/Avito_task' && github.ref == 'refs/heads/main' && github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      IMAGE: ghcr.io/newsow/avito-task
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check runner storage and create isolated builder
+        run: |
+          df -h /
+          # The disposable hosted VM includes an unused Android SDK.
+          if [ "$(df --output=avail -BG / | tail -1 | tr -dc '0-9')" -lt 32 ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
+            sudo rm -rf /usr/local/lib/android/sdk
+          fi
+          df -h /
+          docker buildx create --use --driver docker-container
+      - name: Build, verify the release checksums and push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform linux/amd64 --progress plain \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --secret id=github_token,env=GH_TOKEN \
+            --tag "$IMAGE:n3" --tag "$IMAGE:$GITHUB_SHA" --push .
+          docker buildx imagetools inspect "$IMAGE:n3"

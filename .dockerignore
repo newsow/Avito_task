@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!solution/
+!solution/*.py
+!configs/
+!configs/final.json
+!container/
+!container/weights.json
+!container/calibration.json
+!container/prepare.py
+!tests/
+!tests/*.py
+**/__pycache__/
