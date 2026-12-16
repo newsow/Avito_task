@@ -4,7 +4,21 @@
 
 **Итоговый ансамбль получил 0,88364 на val и 0,90667 на Stepik** по Exact Match Macro-F1. В ветке `main` находится решение третьей отправки. Для последней попытки я повторно отправил тот же файл. [История экспериментов и результаты других вариантов](EXPERIMENTS.md).
 
-## Как получить answer.csv
+## Быстрый запуск с готовыми весами · Docker
+
+Для Linux x86-64 с Docker, NVIDIA Container Toolkit и GPU с поддержкой BF16 положите оригинальный `test.csv` в папку `data` текущего каталога. Образ содержит пять дообученных моделей, токенизаторы и параметры калибровки третьей отправки. `train.csv`, `val.csv` и загрузка моделей из Hugging Face при запуске не нужны.
+
+```bash
+mkdir -p output && docker run --rm --gpus all --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/data/test.csv:/data/test.csv:ro" -v "$PWD/output:/output" ghcr.io/newsow/avito-task:n3
+```
+
+Ответ появится в `./output/answer.csv`. Если файл уже существует, он будет заменён. Docker скачивает образ перед первым запуском. Сам контейнер работает без сети. Для запуска на CPU уберите `--gpus all`. CPU работает медленнее и использует FP32, поэтому на границе решения возможны расхождения с GPU.
+
+Для приватного [пакета GHCR](https://github.com/users/newsow/packages/container/avito-task) перед первым запуском нужны доступ к пакету и вход через `docker login ghcr.io` с классическим токеном GitHub с правом `read:packages`. Проверить контрольные суммы весов внутри образа можно командой `docker run --rm --network none ghcr.io/newsow/avito-task:n3 --check`.
+
+[Сборка образа](.github/workflows/image.yml) получает файлы из [Release с весами](https://github.com/newsow/Avito_task/releases/tag/weights-n3) и сверяет [SHA-256](container/weights.json). Вручную скачивать и объединять части не требуется. [Проверенная сборка](https://github.com/newsow/Avito_task/actions/runs/49853837704) имеет digest `sha256:2d9d5cb398ad7624978bc89fcbd1c0685686cab75adaa9dc1a9f8787b0a01aa8`. [Параметры калибровки](container/calibration.json) рассчитаны на F3. Полный путь обучения из исходных данных описан ниже.
+
+## Как получить answer.csv с обучением на исходных данных
 
 Нужны Linux x86-64, Python 3.14 и GPU NVIDIA с аппаратной поддержкой BF16 и драйвером для CUDA 13.0. Для последовательного обучения пяти моделей на одной машине ориентир — 16 ГиБ видеопамяти и 30 ГиБ свободного места на диске. Это оценка по раздельным запускам. При первом запуске нужен доступ к Hugging Face для загрузки исходных весов и токенизаторов. Зависимости зафиксированы в [requirements.txt](requirements.txt).
 
